@@ -37,7 +37,11 @@ export async function defaultLlmsFullTxt(
     );
   }
 
-  const captured = await captureViaFetch(context, state.manifest);
+  const captured = await captureViaFetch(
+    context,
+    state.manifest,
+    state.base,
+  );
   return assembleLlmsFullTxt(captured, state.options);
 }
 

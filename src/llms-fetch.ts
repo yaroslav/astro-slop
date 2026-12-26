@@ -16,6 +16,7 @@ import {
   type Manifest,
 } from "./manifest.js";
 import type { CapturedRoute } from "./llms-assembly.js";
+import { stripBase, withBase } from "./paths.js";
 
 // Matches markdown link targets that end in `.md`, e.g. `[text](/foo.md)`.
 const MD_LINK_TARGET = /\(([^)]+\.md)\)/g;
@@ -29,10 +30,10 @@ function extractMdLinkTargets(body: string): string[] {
 }
 
 async function fetchAndCapture(
-  base: URL,
+  origin: URL,
   mdUrl: string,
 ): Promise<CapturedRoute | undefined> {
-  const url = new URL(mdUrl, base);
+  const url = new URL(mdUrl, origin);
   let response: Response;
   try {
     response = await fetch(url);
@@ -68,8 +69,9 @@ async function fetchAndCapture(
 export async function captureViaFetch(
   context: APIContext,
   manifest: Manifest,
+  base: string,
 ): Promise<CapturedRoute[]> {
-  const base = new URL(context.request.url);
+  const origin = new URL(context.request.url);
   const seen = new Set<string>();
   const captured: CapturedRoute[] = [];
   const queue: string[] = [];
@@ -78,7 +80,7 @@ export async function captureViaFetch(
   // discovered via the crawl below.
   for (const route of manifest.mdRoutes) {
     if (!route.isPerEntry) {
-      queue.push(route.mdPattern);
+      queue.push(withBase(route.mdPattern, base));
     }
   }
 
@@ -87,13 +89,13 @@ export async function captureViaFetch(
     if (seen.has(mdUrl)) continue;
     seen.add(mdUrl);
 
-    const result = await fetchAndCapture(base, mdUrl);
+    const result = await fetchAndCapture(origin, mdUrl);
     if (!result) continue;
     captured.push(result);
 
     // Crawl: any `.md` URL referenced from this body that matches a
     // per-entry pattern in the manifest gets enqueued.
-    const fetchedBase = new URL(mdUrl, base);
+    const fetchedBase = new URL(mdUrl, origin);
     for (const link of extractMdLinkTargets(result.body)) {
       let resolved: string;
       try {
@@ -101,9 +103,11 @@ export async function captureViaFetch(
       } catch {
         continue;
       }
-      if (seen.has(resolved)) continue;
-      const entry = findMdEntryFor(resolved, manifest);
-      if (entry) queue.push(resolved);
+      // Authors may write links with or without the base.
+      const routePath = stripBase(resolved, base) ?? resolved;
+      if (findMdEntryFor(routePath, manifest)) {
+        queue.push(withBase(routePath, base));
+      }
     }
   }
 

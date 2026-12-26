@@ -81,7 +81,11 @@ export function buildManifest(routes: IntegrationResolvedRoute[]): Manifest {
         : String(r.entrypoint),
     isPerEntry: isPerEntryRoute(r),
   }));
+  return createManifest(mdRoutes);
+}
 
+/** Build the manifest's matchers from its (serializable) route entries. */
+export function createManifest(mdRoutes: MdRouteEntry[]): Manifest {
   const htmlMatchers = mdRoutes.map((entry) => ({
     regex: patternToRegex(entry.htmlPattern),
     htmlPattern: entry.htmlPattern,

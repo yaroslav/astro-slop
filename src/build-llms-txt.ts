@@ -1,10 +1,10 @@
 // astro:build:done generation for /llms.txt and /llms-full.txt.
 //
 // Walks dist/*.md, matches each file against the route manifest, parses
-// metadata + body, assembles a flat auto-gen body, then either writes
-// dist/llms.txt fresh OR, if the user's override endpoint already
-// prerendered a sentinel-bearing file, splices the auto-gen body into
-// the user's content.
+// metadata + body, assembles a flat auto-gen body, then splices it into the
+// sentinel-bearing file that the injected route (or the user's override)
+// prerendered. When the route is on-demand (SSR) there is no such file and
+// nothing is written: a static file would shadow the live route.
 //
 // This is the build-only counterpart to the request-time fetch+crawl in
 // llms-fetch.ts. Both paths produce the same logical output, just from
@@ -26,26 +26,28 @@ import {
   mdPatternToHtmlPattern,
   type Manifest,
 } from "./manifest.js";
-import { mdFileToUrlPath } from "./paths.js";
+import { mdFileToUrlPath, withBase } from "./paths.js";
 import { LLMS_FULL_TXT_SENTINEL, LLMS_TXT_SENTINEL } from "./sentinels.js";
 import { walkMdFiles } from "./walk.js";
 
 async function captureFromDisk(
   distUrl: URL,
   manifest: Manifest,
+  base: string,
   logger: AstroIntegrationLogger,
 ): Promise<CapturedRoute[]> {
   const distDir = fileURLToPath(distUrl);
   const captured: CapturedRoute[] = [];
 
   for await (const filePath of walkMdFiles(distDir)) {
-    const mdUrl = mdFileToUrlPath(relative(distDir, filePath));
-    const entry = findMdEntryFor(mdUrl, manifest);
+    const routePath = mdFileToUrlPath(relative(distDir, filePath));
+    const entry = findMdEntryFor(routePath, manifest);
     if (!entry) continue;
 
     const fullBody = await readFile(filePath, "utf-8");
     const meta = extractMeta(fullBody);
     const body = stripFrontmatter(fullBody).trim();
+    const mdUrl = withBase(routePath, base);
     const htmlUrl = mdPatternToHtmlPattern(mdUrl);
 
     captured.push({
@@ -64,10 +66,10 @@ async function captureFromDisk(
   return captured;
 }
 
-/** Outcome of writing or splicing an llms.txt artifact at build time. */
+/** Outcome of splicing an llms.txt artifact at build time. */
 type FixupOutcome =
-  /** No file existed at this path; we wrote the auto-generated body fresh. */
-  | "created"
+  /** No file existed at this path: the route is rendered on demand. */
+  | "on-demand"
   /** User's endpoint emitted a file containing the sentinel; we filled it in. */
   | "spliced"
   /** User's endpoint emitted a file without the sentinel; we left it alone. */
@@ -78,9 +80,10 @@ type FixupOutcome =
  * - If the file exists and contains `sentinel`, replaceAll(sentinel, body).
  * - If the file exists and lacks the sentinel, leave it alone (user wrote
  *   their own content without calling defaultLlmsTxt — respect that).
- * - If the file is missing, write `autoGenBody` as a fresh file.
+ * - If the file is missing, the route is on-demand; writing a file would
+ *   shadow it.
  */
-async function fixupOrWrite(
+async function spliceAutoGen(
   distUrl: URL,
   filename: string,
   sentinel: string,
@@ -95,8 +98,7 @@ async function fixupOrWrite(
   }
 
   if (existing === undefined) {
-    await writeFile(path, autoGenBody);
-    return "created";
+    return "on-demand";
   }
 
   if (existing.includes(sentinel)) {
@@ -113,8 +115,8 @@ function logArtifactOutcome(
   outcome: FixupOutcome,
 ): void {
   switch (outcome) {
-    case "created":
-      logger.info(`\`${filename}\` created at \`dist\``);
+    case "on-demand":
+      logger.debug(`\`${filename}\` is rendered on demand; nothing written`);
       return;
     case "spliced":
       logger.info(`\`${filename}\` updated at \`dist\``);
@@ -134,14 +136,15 @@ function logArtifactOutcome(
 export async function buildLlmsArtifacts(
   distUrl: URL,
   manifest: Manifest,
+  base: string,
   options: AssemblyOptions,
   generateLlmsFull: boolean,
   logger: AstroIntegrationLogger,
 ): Promise<void> {
-  const captured = await captureFromDisk(distUrl, manifest, logger);
+  const captured = await captureFromDisk(distUrl, manifest, base, logger);
 
   const llmsTxtBody = assembleLlmsTxt(captured, options);
-  const llmsTxtOutcome = await fixupOrWrite(
+  const llmsTxtOutcome = await spliceAutoGen(
     distUrl,
     "llms.txt",
     LLMS_TXT_SENTINEL,
@@ -151,7 +154,7 @@ export async function buildLlmsArtifacts(
 
   if (generateLlmsFull) {
     const llmsFullTxtBody = assembleLlmsFullTxt(captured, options);
-    const llmsFullTxtOutcome = await fixupOrWrite(
+    const llmsFullTxtOutcome = await spliceAutoGen(
       distUrl,
       "llms-full.txt",
       LLMS_FULL_TXT_SENTINEL,

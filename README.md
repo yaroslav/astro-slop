@@ -10,7 +10,7 @@ Content slop for LLMs to slurp. The most complete and flexible Astro integration
 
 - `.md` siblings for every page. Flexible, bottom-up, fully customizable approach: you create simple endpoints with the integration's helpers by example.
 - HTML → Markdown conversion for pages that don't have a markdown source from collections. MDX cleaning for MDX sources.
-- `<link rel="alternate">` injection on every HTML page.
+- Discovery links per the [llmstxt.org](https://llmstxt.org) v2 spec: `rel="alternate"` for each page's markdown, `rel="describedby"` for `llms.txt`. As `<link>` tags everywhere, and as HTTP `Link` headers in dev and SSR.
 - Auto-generated—and customizable!—`llms.txt` and `llms-full.txt`.
 - HTTP content negotiation for `text/markdown` in dev and SSR.
 
@@ -22,7 +22,7 @@ Some only generate `llms.txt`; not super useful. Some generate markdown, but by 
 
 The top-down approach does not work. We need to go for the bottom-up one. The "correct" approach already exists in Astro: create an endpoint; the same approach used in [`@astrojs/rss`](https://docs.astro.build/en/recipes/rss/). The integration, or Astro's role, is to help you do that by giving examples and helper functions, and automating as much as possible.
 
-astro-slop does exactly that: it gives you enough tooling to create your own simple, short endpoints (`posts.md.ts` next to `posts.astro`) where you can export markdown by yourself; next, it collects that markdown for `llms.txt`, auto-injects `alternate` links and does a ton of other stuff to reduce manual changes.
+astro-slop does exactly that: it gives you enough tooling to create your own simple, short endpoints (`posts.md.ts` next to `posts.astro`) where you can export markdown by yourself; next, it collects that markdown for `llms.txt`, auto-injects `alternate` and `describedby` links and does a ton of other stuff to reduce manual changes.
 
 ## Table of contents
 
@@ -35,7 +35,8 @@ astro-slop does exactly that: it gives you enough tooling to create your own sim
 - [API reference](#api-reference)
 - [Examples](#examples)
 - [How content negotiation works](#how-content-negotiation-works)
-- [How alt-link injection works](#how-alt-link-injection-works)
+- [How discovery links work](#how-discovery-links-work)
+- [`Link` headers on static sites](#link-headers-on-static-sites)
 - [How `/llms.txt` and `/llms-full.txt` are assembled](#how-llmstxt-and-llms-fulltxt-are-assembled)
 - [Verify your setup](#verify-your-setup)
 - [Caveats](#caveats)
@@ -47,7 +48,7 @@ astro-slop does exactly that: it gives you enough tooling to create your own sim
 
 - **The `md` tagged template** for writing `.md.ts` endpoints. Returns a `Response` with `text/markdown` content-type. Real newlines, no `\n` escapes; arrays auto-join with newlines so a `posts.map(...)` interpolation becomes a bullet list directly; template indentation dedented based on template strings only, so interpolated values aren't affected. Plus inline helpers—`md.link`, `md.heading`, `md.section`—and a `md.string` variant for sub-composition or custom `Response` shapes.
 - **Tiny user-facing surface**—one integration call (`slop()`), one tagged template (`md`), one HTML-fallback helper (`fromHtml`), one MDX cleaner (`cleanMdx`), and two "default content" hooks (`defaultLlmsTxt`, `defaultLlmsFullTxt`) for users who want to extend the auto-generated indexes. Six exports, all documented below.
-- **`<link rel="alternate" type="text/markdown">`** auto-injected into every HTML page that has a `.md` sibling. Two mutually-exclusive paths so it works across Astro output modes: runtime middleware handles dev / SSR responses, the `astro:build:done` HTML rewriter handles static prerender output. No double-injection, no version-dependent fallback.
+- **Discovery links**, so clients can find your markdown without guessing URLs. `rel="alternate" type="text/markdown"` points every HTML page at its `.md` sibling; `rel="describedby"` points every page at `/llms.txt`. Both are injected as `<link>` tags in all output modes, and sent as HTTP `Link` headers in dev / SSR, including on the `.md` responses themselves. Astro's `base` is respected.
 - **`cleanMdx(body)`**—strips MDX-specific syntax (top-level `import`/`export` statements, JSX components) from raw collection entry bodies so the result is plain Markdown. HTML is preserved as-is (it's valid Markdown, LLMs parse it fine, and user-written HTML often carries semantic intent). Use it whenever you interpolate `entry.body` into a markdown response — per-entry endpoints, composed pages, anywhere `.mdx` content might leak JSX chrome.
 - **`fromHtml(url, options)`**—for static `.astro` pages without a markdown source. Fetches the rendered HTML and runs it through [Defuddle](https://github.com/kepano/defuddle) for main-content extraction, chrome stripping (nav, footer, sidebars, share buttons), and Markdown conversion in a single pass. Lazy-loaded with `@vite-ignore` dynamic imports so Defuddle and its DOM dependency don't appear in your bundle if `fromHtml` is never called.
 - **`/llms.txt`** auto-assembled from your `.md` routes per the [llmstxt.org spec](https://llmstxt.org). H1 site name, blockquote summary, then a flat bullet list of every route with title + description—title and description extracted automatically from each endpoint's emitted frontmatter or first H1. Override by writing your own `src/pages/llms.txt.ts` and calling `defaultLlmsTxt(context)` to splice the auto-gen body into your own structure (sections, recommended reading, references, etc.).
@@ -84,7 +85,8 @@ export default defineConfig({
 |---|---|---|---|
 | `siteName` | `string` | `"Site"` | H1 of `/llms.txt` and `/llms-full.txt` |
 | `siteDescription` | `string` | `undefined` | Blockquote line under the H1 |
-| `injectAlternateLink` | `boolean` | `true` | Inject `<link rel="alternate">` into HTML head |
+| `injectAlternateLink` | `boolean` | `true` | Advertise `.md` siblings with `rel="alternate"`: `<link>` tag, plus `Link` header in dev / SSR |
+| `injectLlmsTxtLink` | `boolean` | `true` | Advertise `/llms.txt` with `rel="describedby"`: `<link>` tag, plus `Link` header in dev / SSR |
 | `llmsFullTxt` | `boolean` | `true` | Generate `/llms-full.txt` |
 | `contentNegotiation` | `boolean` | `true` | Redirect HTML→`.md` when `Accept` prefers markdown (request-time only—dev / SSR) |
 
@@ -498,7 +500,7 @@ description: ${props.post.data.description}
 ${cleanMdx(props.post.body ?? "")}`;
 ~~~
 
-`/llms.txt` and `/llms-full.txt` are auto-generated from these endpoints. `<link rel="alternate" type="text/markdown">` is auto-injected into `/posts` and every `/posts/<slug>` HTML page.
+`/llms.txt` and `/llms-full.txt` are auto-generated from these endpoints. `<link rel="alternate" type="text/markdown">` is auto-injected into `/posts` and every `/posts/<slug>` HTML page, next to a `<link rel="describedby">` for `/llms.txt`.
 
 ### Single page from a markdown collection
 
@@ -686,27 +688,87 @@ curl http://localhost:4321/posts/hello-world
 
 To disable: `slop({ contentNegotiation: false })`.
 
-## How alt-link injection works
+## How discovery links work
 
-The integration handles `<link rel="alternate" type="text/markdown">` injection through two complementary paths, one per execution context:
+The [llms.txt spec](https://llmstxt.org) recommends two standard link relations, as HTML `<link>` elements or an HTTP `Link` header:
 
-1. **Runtime middleware**—registered via `addMiddleware` in `astro:config:setup`, fires on every dev/SSR response. The middleware skips prerendered routes entirely (those have no live request and would just trigger a `headers` access warning). For HTML responses with a registered `.md` sibling, it injects the `<link>` tag before `</head>`.
+| Relation | Points to | Added to |
+|---|---|---|
+| `rel="alternate" type="text/markdown"` | the page's `.md` sibling | HTML pages that have one |
+| `rel="describedby"` | `/llms.txt` | every HTML page; `.md` responses (header only) |
 
-2. **Build-time HTML rewriting**—runs in `astro:build:done`, walks the emitted `dist/**/*.html` files, derives each one's URL pathname back from its file path, looks up the manifest, and injects the link tag inline. Handles all static prerender output.
+What you get depends on how a page is rendered:
 
-The two paths are mutually exclusive: middleware handles request-time output, build:done handles prerender output. There's no overlap, no double-injection.
+| | `<link>` tags | `Link` header |
+|---|---|---|
+| On-demand pages (SSR), and the same pages in `astro dev` | yes | yes |
+| Prerendered pages | yes, added at build time | no, [configure your host](#link-headers-on-static-sites) |
 
-Both paths share the same insertion logic (in `src/alt-link.ts`)—same regex for finding the `</head>` tag, same already-injected detection, same tag format. The duplication of *execution context* (request-time vs. build-time) doesn't translate into duplicated *logic*.
+~~~
+GET /posts/hello-world
 
-The route manifest is built in `astro:routes:resolved` from Astro's resolved route table—every project route ending in `.md` becomes a manifest entry paired with its HTML sibling URL pattern. Static and dynamic patterns are handled identically.
+→ 200
+  Link: </posts/hello-world.md>; rel="alternate"; type="text/markdown", </llms.txt>; rel="describedby"
+~~~
 
-To disable: `slop({ injectAlternateLink: false })`.
+1. **Runtime middleware** handles on-demand responses. It appends to the `Link` header and inserts the `<link>` tags before `</head>`, without holding up streamed bodies. It skips prerendered routes, so on a static site you'll see the tags in the build output, not in `astro dev`.
+
+2. **Build-time HTML rewriting** runs in `astro:build:done` and inserts the same `<link>` tags into the emitted `dist/**/*.html` files.
+
+Links you add yourself win: if a page's `<head>` or `Link` header already has an equivalent entry, that one is left alone. The two are checked separately, so to point a section at its own file (say, `/docs/llms.txt`), set both on on-demand pages.
+
+If your site has a [`base`](https://docs.astro.build/en/reference/configuration-reference/#base), all generated URLs include it, e.g. `/docs/llms.txt` for `base: "/docs"`.
+
+To disable: `slop({ injectAlternateLink: false, injectLlmsTxtLink: false })`. Each option controls both the tag and the header.
+
+## `Link` headers on static sites
+
+A static build has no control over HTTP headers, your host does. HTML pages are already covered by their `<link>` tags. The header is still worth adding for clients that don't parse HTML, and for `.md` files, which have no `<head>` to put a tag in.
+
+One site-wide rule for `/llms.txt` is enough. If you use a `base`, include it in the URL.
+
+**Netlify, Cloudflare**: create `public/_headers`:
+
+~~~
+/*
+  Link: </llms.txt>; rel="describedby"
+~~~
+
+**Vercel**: in `vercel.json`:
+
+~~~json
+{
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "Link", "value": "</llms.txt>; rel=\"describedby\"" }
+      ]
+    }
+  ]
+}
+~~~
+
+**nginx**: in the `server` block (a `location` with its own `add_header` doesn't inherit this one, so repeat it there):
+
+~~~nginx
+add_header Link '</llms.txt>; rel="describedby"';
+~~~
+
+GitHub Pages doesn't support custom headers; the `<link>` tags are what you get there.
+
+Check it after deploying:
+
+~~~sh
+curl -sI https://example.com/about.md | grep -i '^link'
+# link: </llms.txt>; rel="describedby"
+~~~
 
 ## How `/llms.txt` and `/llms-full.txt` are assembled
 
 Two paths produce the same logical output from different sources:
 
-**Static build** — at `astro:build:done`, the integration walks `dist/*.md`, matches each file to a route in the manifest, parses title (frontmatter `title:` or first H1) and description (frontmatter `description:`), strips frontmatter from the body, and writes `dist/llms.txt` and `dist/llms-full.txt`. If the user's `src/pages/llms.txt.ts` produced a sentinel-bearing file at prerender, the build:done hook splices the auto-gen body in place of the sentinel — preserving the user's wrapping content.
+**Static build** — at `astro:build:done`, the integration walks `dist/*.md`, matches each file to a route in the manifest, parses title (frontmatter `title:` or first H1) and description (frontmatter `description:`), strips frontmatter from the body, and writes `dist/llms.txt` and `dist/llms-full.txt`. When the route itself is rendered on demand, no file is written and the live route below serves it. If the user's `src/pages/llms.txt.ts` produced a sentinel-bearing file at prerender, the build:done hook splices the auto-gen body in place of the sentinel — preserving the user's wrapping content.
 
 **Dev / SSR** — at request time, the injected `/llms.txt` and `/llms-full.txt` route handlers fetch every static `.md` route over HTTP using the incoming request's URL as the base, then crawl response bodies for markdown links (`[…](/foo.md)`) that match per-entry patterns from the manifest, recursively fetching those. Per-entry routes that aren't linked from any static parent listing won't be enumerated at request time (they still appear in static builds, since the disk walk doesn't depend on link structure).
 
@@ -720,20 +782,21 @@ Auto-gen output is a single flat list — no `## Pages` / `## Posts` bucketing. 
 Two third-party tools are useful for sanity-checking that your site exposes markdown the way LLM-aware clients expect:
 
 - **[acceptmarkdown.com](https://acceptmarkdown.com/)**—sends a request with `Accept: text/markdown` and checks that your site responds with markdown (via content negotiation or the `.md` sibling).
-- **[isitagentready.com](https://isitagentready.com/)**—broader audit: checks for `/llms.txt`, `<link rel="alternate" type="text/markdown">` injection, content negotiation, and other agent-readiness signals.
+- **[isitagentready.com](https://isitagentready.com/)**—broader audit: checks for `/llms.txt`, `Link` headers, content negotiation, and other agent-readiness signals.
 - **[contentsignals.org](https://contentsignals.org/)**—content-signals standard for declaring how your content can be used by AI agents and crawlers; useful complement to the structural checks above.
 
-Run your site through both after deploying. With `astro-slop` configured per this README, you should pass cleanly: `/llms.txt` is auto-generated, `<link rel="alternate">` is injected on every HTML page that has a `.md` sibling, and content negotiation redirects markdown-preferring clients automatically.
+Run your site through both after deploying. With `astro-slop` configured per this README, you should pass cleanly: `/llms.txt` is auto-generated, discovery links are added to every page, and in SSR content negotiation redirects markdown-preferring clients automatically. On a static site, header and negotiation checks depend on your host.
 
 ## Caveats
 
 - **`fromHtml` in static prerender**: Pre-rendering may run before the corresponding HTML file exists, so `fromHtml` can fail for purely static builds. Use `astro dev` to verify, or rely on the `md` tag's source-driven patterns above.
+- **`fromHtml` and `base`**: the URL is fetched as given, so include your `base` in it: `fromHtml("/docs/about")`.
 - **`.mdx` raw bodies**: `entry.body` for `.mdx` collection entries is the raw source—including `import` statements and JSX components like `<Note>` or `<Hero />`. Wrap it in `cleanMdx()` whenever you interpolate `entry.body` into a markdown response (per-entry endpoints AND composed pages like a homepage). Without it, the LLM sees raw MDX syntax alongside the content.
 - **HTML is preserved**: `cleanMdx` deliberately leaves HTML alone. HTML is valid Markdown, LLMs handle it, and user-written HTML often carries semantic intent (`<address>`, `<time>`, `<cite>`). If you want HTML scrubbed, run a separate sanitizer pass after `cleanMdx`.
 - **MDX cleanup is regex-based**: `cleanMdx` handles common cases (top-level imports/exports, simple JSX components) but isn't a full MDX parser. For complex MDX (nested JSX expressions, fragments, conditional rendering), inspect the output and extend if needed.
 - **Override detection extensions**: the integration checks `.ts`, `.js`, `.mts`, `.mjs`, and `.astro` for user override files at `src/pages/llms.txt.*` and `src/pages/llms-full.txt.*`. Other extensions aren't checked—the integration's auto-gen will collide and Astro will emit a warning.
 - **`md.link` escape coverage**: only escapes `[` and `]` in link text. Most other markdown-special chars don't break links—but if your link text contains parentheses, ampersands, or HTML entities and you need strict correctness, post-process or write the link by hand.
-- **State sharing**: the integration shares state across module realms via `globalThis[Symbol.for("astro-slop:state")]`. This works for single-process Astro builds (the standard case). Multi-process setups (workers, custom isolation) may need a different mechanism—file an issue if you hit this.
+- **State sharing**: the integration shares state across module realms via `globalThis[Symbol.for("astro-slop:state")]`. Server builds bundle a copy, which the middleware restores at startup. This works as long as middleware and routes run in the same process (the standard case). Setups that split them (e.g., middleware deployed as a separate edge function) may need a different mechanism—file an issue if you hit this.
 - **Per-entry route enumeration in dev / SSR**: at request time, the injected `/llms.txt` and `/llms-full.txt` handlers fetch every static `.md` route and crawl response bodies for `[…](/foo.md)` links to discover dynamic per-entry routes. A per-entry route that isn't linked from any static parent listing won't be enumerated in dev / SSR responses (it still appears in static builds, since the disk walk doesn't depend on link structure). The README's listing-route pattern (`/posts.md` linking each `/posts/<slug>.md`) is the canonical way to make per-entry routes discoverable.
 
 ## Acknowledgements

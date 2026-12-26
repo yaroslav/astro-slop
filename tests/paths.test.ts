@@ -1,6 +1,12 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { htmlFileToUrlPath, mdFileToUrlPath } from "../src/paths.ts";
+import {
+  htmlFileToUrlPath,
+  mdFileToUrlPath,
+  normalizeBase,
+  stripBase,
+  withBase,
+} from "../src/paths.ts";
 
 // htmlFileToUrlPath / mdFileToUrlPath use node:path's `sep` for input
 // splitting; on POSIX runners that's "/", so backslash inputs aren't
@@ -52,5 +58,28 @@ describe("mdFileToUrlPath", () => {
 
   test("'posts/index.md' maps to '/posts/index.md' (no folding)", () => {
     assert.equal(mdFileToUrlPath("posts/index.md"), "/posts/index.md");
+  });
+});
+
+describe("base helpers", () => {
+  test("normalizeBase drops trailing slashes and adds a leading one", () => {
+    assert.equal(normalizeBase("/"), "");
+    for (const base of ["docs", "/docs", "/docs/"]) {
+      assert.equal(normalizeBase(base), "/docs");
+    }
+  });
+
+  test("stripBase returns route paths, undefined outside the base", () => {
+    assert.equal(stripBase("/docs", "/docs"), "/");
+    assert.equal(stripBase("/docs/", "/docs"), "/");
+    assert.equal(stripBase("/docs/a", "/docs"), "/a");
+    assert.equal(stripBase("/docsify", "/docs"), undefined);
+    assert.equal(stripBase("/a", ""), "/a");
+    assert.equal(stripBase("/", ""), "/");
+  });
+
+  test("withBase prefixes the path", () => {
+    assert.equal(withBase("/a.md", "/docs"), "/docs/a.md");
+    assert.equal(withBase("/a.md", ""), "/a.md");
   });
 });

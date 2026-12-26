@@ -54,7 +54,11 @@ export async function defaultLlmsTxt(context?: APIContext): Promise<string> {
     );
   }
 
-  const captured = await captureViaFetch(context, state.manifest);
+  const captured = await captureViaFetch(
+    context,
+    state.manifest,
+    state.base,
+  );
   return assembleLlmsTxt(captured, state.options);
 }
 

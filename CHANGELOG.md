@@ -1,5 +1,23 @@
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-26
+
+### Added
+
+- `/llms.txt` is now advertised with `rel="describedby"`, as recommended by [llms.txt spec v2](https://llmstxt.org/changes.html): a `<link>` tag in every HTML page, whether or not it has a `.md` sibling. Disable with `injectLlmsTxtLink: false`.
+- HTTP `Link` headers in dev and SSR: `alternate` and `describedby` on HTML responses, `describedby` on markdown responses. Existing `Link` headers are kept. For static sites, the README now shows how to set the header on common hosts.
+
+### Changed
+
+- `injectAlternateLink` now controls the `Link` header as well as the `<link>` tag.
+- HTML responses are no longer buffered in full to inject links, so streamed pages keep streaming.
+
+### Fixed
+
+- Production SSR builds no longer fail every on-demand request with "state accessed before integration registered".
+- SSR builds no longer write a near-empty static `llms.txt` and `llms-full.txt` that shadowed the live routes.
+- Astro's `base` is now respected in injected links, content negotiation, `/llms.txt`, and `/llms-full.txt`.
+
 ## [0.1.3] - 2026-05-09
 
 - Added logging: how many alternate links were injected, how many markdown files were created, llms.txt and llms-full.txt creation.

@@ -37,3 +37,28 @@ export function htmlFileToUrlPath(relPath: string): string {
 export function mdFileToUrlPath(relPath: string): string {
   return "/" + relPath.split(sep).join("/");
 }
+
+/**
+ * Normalize Astro's `base` option to a prefix with no trailing slash, `""` for
+ * the root: `"/"` → `""`, `"docs"` / `"/docs/"` → `"/docs"`.
+ */
+export function normalizeBase(base: string): string {
+  const { pathname } = new URL(base.replace(/^\/*/, "/"), "http://localhost");
+  return pathname.replace(/\/+$/, "");
+}
+
+/** Prefix a root-relative route path with a normalized base. */
+export function withBase(path: string, base: string): string {
+  return base + path;
+}
+
+/**
+ * Strip a normalized base from a URL pathname, giving the route path Astro
+ * uses in its patterns. Returns `undefined` for pathnames outside the base.
+ */
+export function stripBase(pathname: string, base: string): string | undefined {
+  if (pathname === base) return "/";
+  return pathname.startsWith(base + "/")
+    ? pathname.slice(base.length)
+    : undefined;
+}
