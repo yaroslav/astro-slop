@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-26
+
+### Fixed
+
+- Static builds no longer corrupt page content containing `$$`, `$&`, `` $` ``, or `$'` in `/llms.txt` and `/llms-full.txt`. For example, `$$display$$` came out as `$display$`.
+
 ## [0.2.0] - 2026-12-26
 
 ### Added

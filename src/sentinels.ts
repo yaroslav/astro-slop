@@ -15,3 +15,16 @@
 export const LLMS_TXT_SENTINEL = "___ASTRO_SLOP_LLMS_TXT_AUTOGEN___";
 export const LLMS_FULL_TXT_SENTINEL =
   "___ASTRO_SLOP_LLMS_FULL_TXT_AUTOGEN___";
+
+/**
+ * Replace every `sentinel` in `content` with `body`, verbatim. The replacer
+ * is a function because `replaceAll` expands `$$`, `$&`, `` $` `` and `$'` in
+ * a replacement string, which corrupts bodies containing shell or math syntax.
+ */
+export function replaceSentinel(
+  content: string,
+  sentinel: string,
+  body: string,
+): string {
+  return content.replaceAll(sentinel, () => body);
+}

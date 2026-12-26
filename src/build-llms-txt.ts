@@ -27,7 +27,11 @@ import {
   type Manifest,
 } from "./manifest.js";
 import { mdFileToUrlPath, withBase } from "./paths.js";
-import { LLMS_FULL_TXT_SENTINEL, LLMS_TXT_SENTINEL } from "./sentinels.js";
+import {
+  LLMS_FULL_TXT_SENTINEL,
+  LLMS_TXT_SENTINEL,
+  replaceSentinel,
+} from "./sentinels.js";
 import { walkMdFiles } from "./walk.js";
 
 async function captureFromDisk(
@@ -77,7 +81,7 @@ type FixupOutcome =
 
 /**
  * Splice `autoGenBody` into the file at `path`:
- * - If the file exists and contains `sentinel`, replaceAll(sentinel, body).
+ * - If the file exists and contains `sentinel`, replace it with the body.
  * - If the file exists and lacks the sentinel, leave it alone (user wrote
  *   their own content without calling defaultLlmsTxt — respect that).
  * - If the file is missing, the route is on-demand; writing a file would
@@ -102,7 +106,7 @@ async function spliceAutoGen(
   }
 
   if (existing.includes(sentinel)) {
-    await writeFile(path, existing.replaceAll(sentinel, autoGenBody));
+    await writeFile(path, replaceSentinel(existing, sentinel, autoGenBody));
     return "spliced";
   }
 
